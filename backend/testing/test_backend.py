@@ -31,6 +31,12 @@ class FakeWhisperEngine:
         duration = len(audio) / 16000.0
         return "halo selamat pagi", max(0.0, duration - 1.0), "id"
 
+    def transcribe_words(
+        self, audio: np.ndarray, prev_text: str = ""
+    ) -> tuple[list[tuple[float, float, str]], str | None]:
+        text, last_end, language = self.transcribe(audio, prev_text)
+        return [(0.0, last_end, f" {text}")], language
+
 
 class BackendTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -254,6 +260,29 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(seg["text"], "halo selamat pagi")
         self.assertEqual(seg["start_sec"], 0.0)
         self.assertEqual(seg["end_sec"], 1.0)
+
+    def test_forced_final_keeps_unsettled_tail(self) -> None:
+        class WordEngine(FakeWhisperEngine):
+            def transcribe_words(self, audio, prev_text=""):
+                return [(0.0, 2.0, " satu"), (2.0, 4.5, " dua"), (4.5, 5.9, " ti")], "id"
+
+        events: list[dict] = []
+        tr = Transcriber(
+            engine=WordEngine(),
+            on_event=events.append,
+            audio_config=AudioConfig(step_seconds=0.1, min_seconds=0.5, max_seconds=5.0),
+        )
+        audio = np.ones(16000 * 6, dtype=np.float32) * 0.1
+        tr._keep_audio(audio)
+        tr._buffer = audio
+        tr._new_frames = len(audio)
+        tr._process_buffer()
+
+        self.assertEqual(tr._segments[0]["text"], "satu dua")
+        self.assertEqual(tr._segments[0]["end_sec"], 4.5)
+        self.assertEqual(tr._interim_text, "ti")
+        self.assertEqual(tr._buffer_start_sample, 16000 * 4.5)
+        self.assertEqual(len(tr._buffer), int(16000 * 1.5))
 
     def test_wer_and_cer_scoring(self) -> None:
         from backend.testing.evaluate_asr import normalize, score

@@ -76,10 +76,7 @@ class WhisperEngine:
             )
             logger.info("Whisper model ready")
 
-    def transcribe(
-        self, audio: np.ndarray, prev_text: str = ""
-    ) -> tuple[str, float, str | None]:
-        """Transcribe float32 mono audio and return (text, last_segment_end, detected_language)."""
+    def _run(self, audio: np.ndarray, prev_text: str, word_timestamps: bool) -> tuple[list, str | None]:
         if self._model is None:
             self.load()
 
@@ -93,13 +90,32 @@ class WhisperEngine:
             beam_size=self.config.beam_size,
             initial_prompt=prev_text or None,
             repetition_penalty=self.config.repetition_penalty,
+            word_timestamps=word_timestamps,
         )
 
         segment_list = list(segments)
         detected_language = getattr(info, "language", None) or language
+        return segment_list, detected_language
+
+    def transcribe(
+        self, audio: np.ndarray, prev_text: str = ""
+    ) -> tuple[str, float, str | None]:
+        """Transcribe float32 mono audio and return (text, last_segment_end, detected_language)."""
+        segment_list, detected_language = self._run(audio, prev_text, word_timestamps=False)
         if not segment_list:
             return "", 0.0, detected_language
 
         text = " ".join(seg.text.strip() for seg in segment_list).strip()
         last_end = float(segment_list[-1].end)
         return text, last_end, detected_language
+
+    def transcribe_words(
+        self, audio: np.ndarray, prev_text: str = ""
+    ) -> tuple[list[tuple[float, float, str]], str | None]:
+        segment_list, detected_language = self._run(audio, prev_text, word_timestamps=True)
+        words = [
+            (float(word.start), float(word.end), word.word)
+            for seg in segment_list
+            for word in (seg.words or [])
+        ]
+        return words, detected_language

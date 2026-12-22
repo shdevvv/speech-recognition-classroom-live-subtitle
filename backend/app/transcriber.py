@@ -15,7 +15,12 @@ from .whisper_engine import WhisperEngine
 logger = logging.getLogger(__name__)
 
 CONTEXT_CHAR_LIMIT = 200
+CARRY_SECONDS = 1.0
 SessionStatus = Literal["idle", "recording", "paused", "draft"]
+
+
+def _join_words(words: list[tuple[float, float, str]]) -> str:
+    return " ".join(w[2].strip() for w in words if w[2].strip())
 
 
 class Transcriber:
@@ -253,12 +258,13 @@ class Transcriber:
 
         self._new_frames = 0
         prev_context = self.full_text[-CONTEXT_CHAR_LIMIT:]
-        text, last_end, detected_lang = self.engine.transcribe(
+        words, detected_lang = self.engine.transcribe_words(
             self._buffer, prev_text=prev_context
         )
         if detected_lang:
             self._detected_language = detected_lang
 
+        text = _join_words(words)
         if not text:
             if len(self._buffer) > self.config.rate:
                 trimmed = len(self._buffer) - self.config.rate
@@ -266,19 +272,34 @@ class Transcriber:
                 self._buffer_start_sample += trimmed
             return
 
+        last_end = words[-1][1]
         paused = (duration - last_end) >= self.config.pause_seconds
         too_long = duration >= self.config.max_seconds
+        start_sec = self._buffer_start_sample / self.config.rate
 
-        if paused or too_long:
-            start_sec = self._buffer_start_sample / self.config.rate
-            end_sec = (self._buffer_start_sample + len(self._buffer)) / self.config.rate
+        if paused:
+            end_sec = start_sec + duration
             self._append_segment(text, start_sec, end_sec)
             self._interim_text = ""
             self._reset_buffer()
-            self._emit_transcript()
+        elif too_long:
+            settled = [w for w in words if w[1] <= duration - CARRY_SECONDS]
+            if not settled:
+                settled = words
+            cut_sec = duration if settled is words else settled[-1][1]
+            self._append_segment(_join_words(settled), start_sec, start_sec + cut_sec)
+            self._interim_text = _join_words(words[len(settled):])
+            self._drop_buffer_head(cut_sec)
         else:
             self._interim_text = text
-            self._emit_transcript()
+        self._emit_transcript()
+
+    def _drop_buffer_head(self, seconds: float) -> None:
+        cut = min(len(self._buffer), int(seconds * self.config.rate))
+        self._buffer = self._buffer[cut:]
+        self._buffer_start_sample += cut
+        if len(self._buffer) == 0:
+            self._reset_buffer()
 
     def _flush_remaining_audio(self) -> None:
         leftovers: list[np.ndarray] = []

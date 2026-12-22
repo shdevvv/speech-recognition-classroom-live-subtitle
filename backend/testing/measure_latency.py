@@ -73,11 +73,19 @@ class TimedEngine:
     def language(self) -> str:
         return self.engine.language
 
-    def transcribe(self, audio: np.ndarray, prev_text: str = "") -> tuple[str, float, str | None]:
+    def _timed(self, method, audio: np.ndarray, prev_text: str):
         started = time.perf_counter()
-        result = self.engine.transcribe(audio, prev_text=prev_text)
+        result = method(audio, prev_text=prev_text)
         self.last_ms = int((time.perf_counter() - started) * 1000)
         return result
+
+    def transcribe(self, audio: np.ndarray, prev_text: str = "") -> tuple[str, float, str | None]:
+        return self._timed(self.engine.transcribe, audio, prev_text)
+
+    def transcribe_words(
+        self, audio: np.ndarray, prev_text: str = ""
+    ) -> tuple[list[tuple[float, float, str]], str | None]:
+        return self._timed(self.engine.transcribe_words, audio, prev_text)
 
 
 def load_engine(model: str, language: str) -> WhisperEngine:
