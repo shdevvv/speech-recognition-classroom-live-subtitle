@@ -203,7 +203,7 @@ export function SettingsView({
                 </div>
                 <input
                   type="range"
-                  min={0.2}
+                  min={0}
                   max={1}
                   step={0.05}
                   value={settings.opacity}

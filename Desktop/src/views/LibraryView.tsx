@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   createFolder,
   deleteFolder,
@@ -71,31 +71,58 @@ export function LibraryView({
     setFolderId(initialFolderId);
   }, [initialFolderId]);
 
-  const refresh = async () => {
-    const [recRes, folderRes, tagRes, storageRes] = await Promise.all([
-      listRecordings({
-        q: q || undefined,
-        folder_id: folderId,
-        tag: tag || undefined,
-        favorite: favoriteOnly ? true : undefined,
-        has_audio: audioFilter === "all" ? undefined : audioFilter === "with",
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
-        min_duration: minDuration ? Number(minDuration) : undefined,
-        max_duration: maxDuration ? Number(maxDuration) : undefined,
-      }),
-      listFolders(),
-      listTags(),
-      getStorageSummary(),
-    ]);
-    setRecordings(recRes.recordings);
-    setFolders(folderRes.folders);
-    setTags(tagRes.tags);
-    setStorage(storageRes);
+  const [loadError, setLoadError] = useState("");
+  // Only the newest request may update state, so a slow response (e.g. from
+  // an earlier search keystroke) never overwrites a newer one.
+  const requestSeq = useRef(0);
+
+  /** Reload the library. Never throws; returns false if the backend failed. */
+  const refresh = async (): Promise<boolean> => {
+    const seq = ++requestSeq.current;
+    try {
+      const [recRes, folderRes, tagRes, storageRes] = await Promise.all([
+        listRecordings({
+          q: q || undefined,
+          folder_id: folderId,
+          tag: tag || undefined,
+          favorite: favoriteOnly ? true : undefined,
+          has_audio: audioFilter === "all" ? undefined : audioFilter === "with",
+          date_from: dateFrom || undefined,
+          date_to: dateTo || undefined,
+          min_duration: minDuration ? Number(minDuration) : undefined,
+          max_duration: maxDuration ? Number(maxDuration) : undefined,
+        }),
+        listFolders(),
+        listTags(),
+        getStorageSummary(),
+      ]);
+      if (seq !== requestSeq.current) return true;
+      setRecordings(recRes.recordings);
+      setFolders(folderRes.folders);
+      setTags(tagRes.tags);
+      setStorage(storageRes);
+      setLoadError("");
+      return true;
+    } catch (err) {
+      if (seq === requestSeq.current) setLoadError(String(err));
+      return false;
+    }
   };
 
+  // Load on mount and whenever a filter changes. If the backend is not up
+  // yet (e.g. still loading the Whisper model), retry every 2 s until it is.
   useEffect(() => {
-    void refresh();
+    let cancelled = false;
+    let retryTimer: number | undefined;
+    const load = async () => {
+      const ok = await refresh();
+      if (!ok && !cancelled) retryTimer = window.setTimeout(load, 2000);
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+    };
   }, [
     q,
     folderId,
@@ -128,6 +155,12 @@ export function LibraryView({
             </span>
           )}
         </div>
+
+        {loadError && (
+          <p className="muted" role="status" style={{ fontSize: 12, margin: 0 }}>
+            Can't reach the local backend at 127.0.0.1:8000 yet. Retrying…
+          </p>
+        )}
 
         {/* Search & Primary Filters */}
         <div className="row">

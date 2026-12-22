@@ -20,8 +20,9 @@ export function OverlayView() {
   });
 
   useEffect(() => {
-    document.documentElement.style.background = "transparent";
-    document.body.style.background = "transparent";
+    // html, body and #root all get the app background from styles.css;
+    // every layer must be transparent for the desktop to show through.
+    document.documentElement.classList.add("overlay-window");
 
     getOverlayState()
       .then(setOverlayState)
@@ -52,11 +53,15 @@ export function OverlayView() {
 
   return (
     <div
-      className="overlay-root"
+      className={`overlay-root${overlayState.click_through ? " locked" : ""}`}
       data-tauri-drag-region={!overlayState.click_through ? true : undefined}
       style={{
         fontSize: `${settings.fontSize}px`,
-        background: `rgba(18, 19, 18, ${settings.opacity})`,
+        // Locked = click-through: show only the (shadowed) text so the
+        // overlay never hides what is behind it.
+        background: overlayState.click_through
+          ? "transparent"
+          : `rgba(18, 19, 18, ${settings.opacity})`,
       }}
     >
       {!overlayState.click_through && (

@@ -59,7 +59,12 @@ export function LiveView({
   const [message, setMessage] = useState("");
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
+  // Load (or reload) backend data whenever the WebSocket (re)connects. The
+  // backend only accepts connections after the Whisper model has loaded, so
+  // this also covers the app opening before the backend is ready.
   useEffect(() => {
+    if (!connected) return;
+    let cancelled = false;
     Promise.all([
       getAudioDevices(),
       getLanguages(),
@@ -67,6 +72,7 @@ export function LiveView({
       listFolders(),
     ])
       .then(([devRes, langRes, stateRes, folderRes]) => {
+        if (cancelled) return;
         setDevices(devRes);
         setLanguages(langRes.languages);
         setSelectedLanguage(langRes.current);
@@ -74,9 +80,15 @@ export function LiveView({
         setMicDevice(stateRes.audio_config.mic_device);
         setLoopbackDevice(stateRes.audio_config.loopback_device);
         setFolders(folderRes.folders);
+        setMessage("");
       })
-      .catch((err) => setMessage(String(err)));
-  }, []);
+      .catch((err) => {
+        if (!cancelled) setMessage(String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [connected]);
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });

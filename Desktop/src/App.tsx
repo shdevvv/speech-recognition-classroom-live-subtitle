@@ -6,6 +6,7 @@ import {
   MicIcon,
   SlidersIcon,
 } from "./components/Icons";
+import { SplashScreen } from "./components/SplashScreen";
 import type { Folder } from "./types";
 import { EditorView } from "./views/EditorView";
 import { LibraryView } from "./views/LibraryView";
@@ -31,6 +32,7 @@ function App() {
     return <OverlayView />;
   }
 
+  const [booting, setBooting] = useState(true);
   const [theme, setTheme] = useState<AppTheme>(() => loadTheme());
   const [tab, setTab] = useState<Tab>("live");
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -54,14 +56,18 @@ function App() {
 
   useEffect(() => {
     refreshFolders();
-  }, [tab]);
+  }, [tab, booting]);
+
+  if (booting) {
+    return <SplashScreen onDone={() => setBooting(false)} />;
+  }
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div>
           <div className="brand">
-            <div className="brand-title">TeacherLiveCaption</div>
+            <div className="brand-title">Live Classroom Subtitle</div>
             <div className="brand-sub">Local Whisper ASR</div>
           </div>
 
